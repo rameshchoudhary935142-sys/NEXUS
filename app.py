@@ -1,3 +1,5 @@
+import os
+import secrets
 import sqlite3
 from datetime import datetime, timezone
 from functools import wraps
@@ -6,7 +8,7 @@ from flask import Flask, flash, redirect, render_template, request, session, url
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "replace-this-with-a-long-random-secret-before-deployment"
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 DATABASE = "users.db"
 
 
@@ -26,6 +28,9 @@ def create_table():
                 created_at TEXT NOT NULL
             )
         """)
+
+
+create_table()
 
 
 def register_user(username, password):
@@ -74,7 +79,7 @@ def register():
         confirm = request.form.get("confirm_password", "")
 
         if not (3 <= len(username) <= 24) or not username.replace("_", "").isalnum():
-            flash("Username 3–24 characters ka ho; letters, numbers aur _ use karo.", "error")
+            flash("Username 3-24 characters ka ho; letters, numbers aur _ use karo.", "error")
         elif len(password) < 8:
             flash("Password kam se kam 8 characters ka rakho.", "error")
         elif password != confirm:
@@ -117,5 +122,4 @@ def logout():
 
 
 if __name__ == "__main__":
-    create_table()
-    app.run(debug=True)
+    app.run(debug=False)
