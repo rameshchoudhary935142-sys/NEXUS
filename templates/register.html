@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Create account — NEXUS{% endblock %}
+{% block content %}
+<section class="auth-layout">
+  <div class="auth-intro"><div class="eyebrow">JOIN THE SPACE</div><h1>Make it<br><span>official.</span></h1><p>Create your account in less than a minute.</p></div>
+  <div class="form-card">
+    <div class="card-top"><span class="card-kicker">NEW ACCOUNT</span><span class="step">01 / 02</span></div>
+    <h2>Create account</h2><p class="muted">Enter your details to get started.</p>
+    <form method="post">
+      <label>Username</label><input name="username" type="text" placeholder="e.g. yourname" minlength="3" maxlength="24" required autocomplete="username">
+      <label>Password</label><input name="password" type="password" placeholder="At least 8 characters" minlength="8" required autocomplete="new-password">
+      <label>Confirm password</label><input name="confirm_password" type="password" placeholder="Enter password again" minlength="8" required autocomplete="new-password">
+      <button class="button primary full" type="submit">Create my account <span>↗</span></button>
+    </form>
+    <p class="form-foot">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+  </div>
+</section>
+{% endblock %}
