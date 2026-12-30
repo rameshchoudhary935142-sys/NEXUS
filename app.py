@@ -1,0 +1,121 @@
+import sqlite3
+from datetime import datetime, timezone
+from functools import wraps
+
+from flask import Flask, flash, redirect, render_template, request, session, url_for
+from werkzeug.security import generate_password_hash, check_password_hash
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = "replace-this-with-a-long-random-secret-before-deployment"
+DATABASE = "users.db"
+
+
+def connect_database():
+    conn = sqlite3.connect(DATABASE)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def create_table():
+    with connect_database() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+
+
+def register_user(username, password):
+    password_hash = generate_password_hash(password)
+    try:
+        with connect_database() as conn:
+            conn.execute(
+                "INSERT INTO users (username, password, created_at) VALUES (?, ?, ?)",
+                (username, password_hash, datetime.now(timezone.utc).isoformat())
+            )
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def login_user(username, password):
+    with connect_database() as conn:
+        user = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (username,)
+        ).fetchone()
+    return user if user and check_password_hash(user["password"], password) else None
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            flash("Pehle login karo.", "error")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+@app.route("/")
+def home():
+    if "user_id" in session:
+        return redirect(url_for("dashboard"))
+    return render_template("home.html")
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        confirm = request.form.get("confirm_password", "")
+
+        if not (3 <= len(username) <= 24) or not username.replace("_", "").isalnum():
+            flash("Username 3–24 characters ka ho; letters, numbers aur _ use karo.", "error")
+        elif len(password) < 8:
+            flash("Password kam se kam 8 characters ka rakho.", "error")
+        elif password != confirm:
+            flash("Dono passwords match nahi kar rahe.", "error")
+        elif register_user(username, password):
+            flash("Account ban gaya! Ab login karo.", "success")
+            return redirect(url_for("login"))
+        else:
+            flash("Ye username pehle se registered hai.", "error")
+
+    return render_template("register.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        user = login_user(username, password)
+        if user:
+            session.clear()
+            session["user_id"] = user["id"]
+            session["username"] = user["username"]
+            return redirect(url_for("dashboard"))
+        flash("Username ya password galat hai.", "error")
+    return render_template("login.html")
+
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    return render_template("dashboard.html", username=session["username"])
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Aap logout ho gaye.", "success")
+    return redirect(url_for("home"))
+
+
+if __name__ == "__main__":
+    create_table()
+    app.run(debug=True)
