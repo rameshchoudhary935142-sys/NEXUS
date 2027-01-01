@@ -118,6 +118,7 @@ def login():
         user = login_user(username, password)
         if user:
             session.clear()
+            session.permanent = True
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             return redirect(url_for("dashboard"))
@@ -155,12 +156,6 @@ def complete_mission(mission_id):
     return redirect(url_for("dashboard"))
 
 
-@app.route("/logout")
-def logout():
-    session.clear()
-    flash("Aap logout ho gaye.", "success")
-    return redirect(url_for("home"))
-
 @app.route("/leaderboard")
 @login_required
 def leaderboard():
@@ -175,5 +170,14 @@ def leaderboard():
         scores[r["username"]] = scores.get(r["username"], 0) + xp
     players = sorted(scores.items(), key=lambda p: p[1], reverse=True)[:20]
     return render_template("leaderboard.html", players=players)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    flash("Aap logout ho gaye.", "success")
+    return redirect(url_for("home"))
+
+
 if __name__ == "__main__":
     app.run(debug=False)
