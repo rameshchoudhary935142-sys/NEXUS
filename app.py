@@ -1,6 +1,6 @@
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import psycopg
@@ -10,14 +10,23 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 DATABASE_URL = os.environ["DATABASE_URL"].strip()
+IST = timezone(timedelta(hours=5, minutes=30))
+
+# id: (kaam, XP)
+MISSIONS = {
+    1: ("30 minute padhai", 20),
+    2: ("20 minute exercise ya walk", 20),
+    3: ("Ek nayi cheez seekho", 10),
+}
 
 
 def connect_database():
     return psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None)
 
 
-def create_table():
+def create_tables():
     with connect_database() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -27,18 +36,29 @@ def create_table():
                 created_at TEXT NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS mission_done (
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                mission_id INTEGER NOT NULL,
+                day DATE NOT NULL,
+                PRIMARY KEY (user_id, mission_id, day)
+            )
+        """)
 
 
-create_table()
+create_tables()
+
+
+def today():
+    return datetime.now(IST).date()
 
 
 def register_user(username, password):
-    password_hash = generate_password_hash(password)
     try:
         with connect_database() as conn:
             conn.execute(
                 "INSERT INTO users (username, password, created_at) VALUES (%s, %s, %s)",
-                (username, password_hash, datetime.now(timezone.utc).isoformat())
+                (username, generate_password_hash(password), datetime.now(timezone.utc).isoformat())
             )
         return True
     except psycopg.errors.UniqueViolation:
@@ -47,9 +67,7 @@ def register_user(username, password):
 
 def login_user(username, password):
     with connect_database() as conn:
-        user = conn.execute(
-            "SELECT * FROM users WHERE username = %s", (username,)
-        ).fetchone()
+        user = conn.execute("SELECT * FROM users WHERE username = %s", (username,)).fetchone()
     return user if user and check_password_hash(user["password"], password) else None
 
 
@@ -110,7 +128,31 @@ def login():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    return render_template("dashboard.html", username=session["username"])
+    with connect_database() as conn:
+        rows = conn.execute(
+            "SELECT mission_id, day FROM mission_done WHERE user_id = %s",
+            (session["user_id"],)
+        ).fetchall()
+    xp = sum(MISSIONS[r["mission_id"]][1] for r in rows if r["mission_id"] in MISSIONS)
+    done = {r["mission_id"] for r in rows if r["day"] == today()}
+    return render_template(
+        "dashboard.html", username=session["username"],
+        missions=MISSIONS, done=done, xp=xp, level=xp // 100 + 1
+    )
+
+
+@app.route("/mission/<int:mission_id>", methods=["POST"])
+@login_required
+def complete_mission(mission_id):
+    if mission_id in MISSIONS:
+        with connect_database() as conn:
+            conn.execute(
+                "INSERT INTO mission_done (user_id, mission_id, day) "
+                "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                (session["user_id"], mission_id, today())
+            )
+        flash("Mission poora! XP mil gaya.", "success")
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/logout")
