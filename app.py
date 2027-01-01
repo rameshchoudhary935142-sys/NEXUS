@@ -161,6 +161,19 @@ def logout():
     flash("Aap logout ho gaye.", "success")
     return redirect(url_for("home"))
 
-
+@app.route("/leaderboard")
+@login_required
+def leaderboard():
+    with connect_database() as conn:
+        rows = conn.execute(
+            "SELECT u.username, m.mission_id FROM users u "
+            "LEFT JOIN mission_done m ON m.user_id = u.id"
+        ).fetchall()
+    scores = {}
+    for r in rows:
+        xp = MISSIONS.get(r["mission_id"], ("", 0))[1]
+        scores[r["username"]] = scores.get(r["username"], 0) + xp
+    players = sorted(scores.items(), key=lambda p: p[1], reverse=True)[:20]
+    return render_template("leaderboard.html", players=players)
 if __name__ == "__main__":
     app.run(debug=False)
