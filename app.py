@@ -1,28 +1,27 @@
 import os
 import secrets
-import sqlite3
 from datetime import datetime, timezone
 from functools import wraps
 
+import psycopg
+from psycopg.rows import dict_row
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-DATABASE = "users.db"
+DATABASE_URL = os.environ["DATABASE_URL"].strip()
 
 
 def connect_database():
-    conn = sqlite3.connect(DATABASE)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=None)
 
 
 def create_table():
     with connect_database() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id SERIAL PRIMARY KEY,
                 username TEXT UNIQUE NOT NULL,
                 password TEXT NOT NULL,
                 created_at TEXT NOT NULL
@@ -38,18 +37,18 @@ def register_user(username, password):
     try:
         with connect_database() as conn:
             conn.execute(
-                "INSERT INTO users (username, password, created_at) VALUES (?, ?, ?)",
+                "INSERT INTO users (username, password, created_at) VALUES (%s, %s, %s)",
                 (username, password_hash, datetime.now(timezone.utc).isoformat())
             )
         return True
-    except sqlite3.IntegrityError:
+    except psycopg.errors.UniqueViolation:
         return False
 
 
 def login_user(username, password):
     with connect_database() as conn:
         user = conn.execute(
-            "SELECT * FROM users WHERE username = ?", (username,)
+            "SELECT * FROM users WHERE username = %s", (username,)
         ).fetchone()
     return user if user and check_password_hash(user["password"], password) else None
 
